@@ -76,7 +76,7 @@ export const ListItem: FC<RecordingListItemProps> = ({
               onPlaybackChange(null);
               sound.unloadAsync().catch(() => {});
             }
-          }
+          },
         );
 
         soundObjectRef.current = sound;
@@ -127,12 +127,21 @@ export const ListItem: FC<RecordingListItemProps> = ({
 
       <View style={listStyles.actionsContainer}>
         <TouchableOpacity onPress={playPause}>
-          <AntDesign
-            style={listStyles.playButton}
-            name="play-circle"
-            size={28}
-            color={isPlaying ? "#FF9800" : "#4CAF50"}
-          />
+          {isPlaying ? (
+            <AntDesign
+              style={listStyles.playButton}
+              name="pause-circle"
+              size={32}
+              color="#FF9800"
+            />
+          ) : (
+            <AntDesign
+              style={listStyles.playButton}
+              name="play-circle"
+              size={32}
+              color="#4CAF50"
+            />
+          )}
         </TouchableOpacity>
 
         {!isRenaming && (

@@ -1,5 +1,6 @@
 //IMPORTS
 import { RecordingControlsProps, VoiceNote } from "@/types";
+import { formatTime } from "@/utils/timer";
 import { Audio } from "expo-av";
 import {
   documentDirectory,
@@ -7,7 +8,7 @@ import {
   makeDirectoryAsync,
   moveAsync,
 } from "expo-file-system/legacy";
-import React, { FC, useState } from "react";
+import React, { FC, useEffect, useState } from "react";
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 
 // --- CONSTANTS ---
@@ -17,8 +18,31 @@ export const Controls: FC<RecordingControlsProps> = ({ onRecordingSaved }) => {
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
   const [isRecording, setIsRecording] = useState<boolean>(false);
   const [permissionResponse, requestPermission] = Audio.usePermissions();
+  const [seconds, setSeconds] = useState<number>(0);
+  const [isCounting, setIsCounting] = useState<boolean>(false);
+
+  useEffect(() => {
+    let interval: any;
+
+    if (isCounting) {
+      interval = setInterval(() => {
+        setSeconds((prev) => prev + 1);
+      }, 1000);
+    }
+
+    // Cleanup: This stops the timer when isCounting becomes false
+    // or when the component unmounts.
+    return () => clearInterval(interval);
+  }, [isCounting]); // Only re-run if isCounting changes
+
+  function resetState() {
+    setRecording(null);
+    setIsRecording(false);
+    setSeconds(0);
+  }
 
   const startRecording = async () => {
+    setIsCounting(true);
     try {
       if (permissionResponse?.status !== "granted") {
         console.log("Requesting permission..");
@@ -27,7 +51,7 @@ export const Controls: FC<RecordingControlsProps> = ({ onRecordingSaved }) => {
       if (permissionResponse?.status !== "granted") {
         Alert.alert(
           "Permission Required",
-          "Microphone access is needed to record audio."
+          "Microphone access is needed to record audio.",
         );
         return;
       }
@@ -45,7 +69,7 @@ export const Controls: FC<RecordingControlsProps> = ({ onRecordingSaved }) => {
       });
 
       const { recording } = await Audio.Recording.createAsync(
-        Audio.RecordingOptionsPresets.HIGH_QUALITY
+        Audio.RecordingOptionsPresets.HIGH_QUALITY,
       );
       setRecording(recording);
       setIsRecording(true);
@@ -56,6 +80,7 @@ export const Controls: FC<RecordingControlsProps> = ({ onRecordingSaved }) => {
   };
 
   const stopRecording = async () => {
+    setIsCounting(false);
     if (!recording) return;
 
     setIsRecording(false);
@@ -103,12 +128,13 @@ export const Controls: FC<RecordingControlsProps> = ({ onRecordingSaved }) => {
       };
 
       onRecordingSaved(newNote);
+      resetState();
     } catch (err) {
       console.error("Failed to stop and save recording", err);
       // This alert will now catch file system errors properly
       Alert.alert(
         "Save Error",
-        "Failed to save the recording. Check logs for details."
+        "Failed to save the recording. Check logs for details.",
       );
     }
   };
@@ -127,7 +153,10 @@ export const Controls: FC<RecordingControlsProps> = ({ onRecordingSaved }) => {
         </Text>
       </TouchableOpacity>
       {isRecording && (
-        <Text style={controlsStyles.recordingIndicator}>Recording...</Text>
+        <>
+          <Text style={controlsStyles.timer}>{formatTime(seconds)}</Text>
+          <Text style={controlsStyles.recordingIndicator}>Recording...</Text>
+        </>
       )}
     </View>
   );
@@ -145,6 +174,11 @@ const controlsStyles = StyleSheet.create({
   container: {
     padding: 15,
     alignItems: "center",
+  },
+  timer: {
+    marginTop: 10,
+    fontSize: 24,
+    fontWeight: "bold",
   },
   button: {
     paddingVertical: 15,
