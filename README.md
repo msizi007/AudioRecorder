@@ -1,6 +1,7 @@
 ## Audio Recorder
+![AudioRecorder](https://socialify.git.ci/msizi007/AudioRecorder/image?language=1&name=1&owner=1&stargazers=1&theme=Light)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+This is an audio recorder native application. Allows users to journal using audio recorder.
 
 #### Get started
 
