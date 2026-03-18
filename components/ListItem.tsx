@@ -1,10 +1,9 @@
-//IMPORTS
 import { RecordingListItemProps } from "@/types";
 import { getDurationFormatted } from "@/utils";
 import { AntDesign, Ionicons, MaterialIcons } from "@expo/vector-icons";
-import { Audio } from "expo-av";
-import { documentDirectory } from "expo-file-system/legacy";
-import React, { FC, useEffect, useRef, useState } from "react";
+// 1. Swap the import
+import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import React, { FC, useEffect, useState } from "react";
 import {
   Alert,
   Button,
@@ -16,10 +15,6 @@ import {
 } from "react-native";
 import { AudioWave } from "./AudioWave";
 
-// --- CONSTANTS ---
-const RECORDINGS_KEY: string = "voice_notes_list";
-const RECORDINGS_DIR: string = documentDirectory + "voice_notes/";
-
 export const ListItem: FC<RecordingListItemProps> = ({
   note,
   onPlaybackChange,
@@ -27,67 +22,47 @@ export const ListItem: FC<RecordingListItemProps> = ({
   onDelete,
   onRename,
 }) => {
-  const soundObjectRef = useRef<Audio.Sound | null>(null);
-  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  // 2. Initialize the player for this specific URI
+  const player = useAudioPlayer(note.uri);
+  const status = useAudioPlayerStatus(player);
+
   const [isRenaming, setIsRenaming] = useState<boolean>(false);
   const [newName, setNewName] = useState<string>(note.name);
 
+  // 3. Handle external "stop" requests (when another note starts playing)
   useEffect(() => {
-    return () => {
-      if (soundObjectRef.current) {
-        soundObjectRef.current.unloadAsync().catch(() => {});
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    const stopSound = async () => {
-      if (soundObjectRef.current && isPlaying) {
-        await soundObjectRef.current.stopAsync().catch(() => {});
-        setIsPlaying(false);
-        onPlaybackChange(null);
-      }
-    };
-
-    if (activePlayback !== note.id && isPlaying) {
-      stopSound();
+    if (activePlayback !== note.id && status.playing) {
+      player.pause();
     }
-  }, [activePlayback, note.id, isPlaying, onPlaybackChange]);
+  }, [activePlayback, note.id, status.playing]);
 
-  const playPause = async () => {
-    try {
-      if (isPlaying) {
-        await soundObjectRef.current?.pauseAsync();
-        setIsPlaying(false);
+  // 4. Update the parent state when playback starts/ends naturally
+  useEffect(() => {
+    if (status.playing) {
+      onPlaybackChange(note.id);
+    } else if (!status.playing && activePlayback === note.id) {
+      // Only reset if it's THIS note that stopped
+      // Note: expo-audio handles "didJustFinish" internally via !status.playing
+      if (!status.playing) {
         onPlaybackChange(null);
+      }
+    }
+  }, [status.playing, !status.playing]);
+
+  const playPause = () => {
+    try {
+      if (status.playing) {
+        player.pause();
       } else {
-        onPlaybackChange(note.id);
-
-        if (soundObjectRef.current) {
-          await soundObjectRef.current.unloadAsync();
-          soundObjectRef.current = null;
+        // If it finished, seek back to start before playing
+        if (!status.playing) {
+          player.seekTo(0);
         }
-
-        const { sound } = await Audio.Sound.createAsync(
-          { uri: note.uri },
-          { shouldPlay: true },
-          (status) => {
-            if ("didJustFinish" in status && status.didJustFinish) {
-              setIsPlaying(false);
-              onPlaybackChange(null);
-              sound.unloadAsync().catch(() => {});
-            }
-          },
-        );
-
-        soundObjectRef.current = sound;
-        setIsPlaying(true);
+        player.play();
       }
     } catch (error) {
       console.error("Playback Error", error);
-      Alert.alert("Playback Error", "Could not play the audio file.");
-      setIsPlaying(false);
-      onPlaybackChange(null);
+      Alert.alert("Error", "Could not play audio.");
     }
   };
 
@@ -123,7 +98,8 @@ export const ListItem: FC<RecordingListItemProps> = ({
               {getDurationFormatted(note.duration)}
             </Text>
             <View style={{ marginTop: 5 }}>
-              <AudioWave isPlaying={isPlaying} />
+              {/* status.playing drives the animation now */}
+              <AudioWave isPlaying={status.playing} />
             </View>
           </View>
         </TouchableOpacity>
@@ -131,21 +107,12 @@ export const ListItem: FC<RecordingListItemProps> = ({
 
       <View style={listStyles.actionsContainer}>
         <TouchableOpacity onPress={playPause}>
-          {isPlaying ? (
-            <AntDesign
-              style={listStyles.playButton}
-              name="pause-circle"
-              size={32}
-              color="#FF9800"
-            />
-          ) : (
-            <AntDesign
-              style={listStyles.playButton}
-              name="play-circle"
-              size={32}
-              color="#4CAF50"
-            />
-          )}
+          <AntDesign
+            style={listStyles.playButton}
+            name={status.playing ? "pause-circle" : "play-circle"}
+            size={32}
+            color={status.playing ? "#FF9800" : "#4CAF50"}
+          />
         </TouchableOpacity>
 
         {!isRenaming && (
@@ -170,6 +137,8 @@ export const ListItem: FC<RecordingListItemProps> = ({
     </View>
   );
 };
+
+// ... styles stay exactly the same
 
 const commonShadow = {
   shadowColor: "#000",

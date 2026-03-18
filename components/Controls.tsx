@@ -1,7 +1,12 @@
-//IMPORTS
 import { RecordingControlsProps, VoiceNote } from "@/types";
 import { formatTime } from "@/utils/timer";
-import { Audio } from "expo-av";
+import {
+  AudioModule,
+  RecordingPresets,
+  setAudioModeAsync,
+  useAudioRecorder,
+  useAudioRecorderState,
+} from "expo-audio";
 import {
   documentDirectory,
   getInfoAsync,
@@ -11,112 +16,72 @@ import {
 import React, { FC, useEffect, useState } from "react";
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 
-// --- CONSTANTS ---
 const RECORDINGS_DIR: string = documentDirectory + "voice_notes/";
 
 export const Controls: FC<RecordingControlsProps> = ({ onRecordingSaved }) => {
-  const [recording, setRecording] = useState<Audio.Recording | null>(null);
-  const [isRecording, setIsRecording] = useState<boolean>(false);
-  const [permissionResponse, requestPermission] = Audio.usePermissions();
+  // New expo-audio hooks
+  const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorderState = useAudioRecorderState(audioRecorder);
+
   const [seconds, setSeconds] = useState<number>(0);
-  const [isCounting, setIsCounting] = useState<boolean>(false);
 
+  // Permission & Mode Setup
   useEffect(() => {
-    let interval: any;
+    (async () => {
+      const status = await AudioModule.requestRecordingPermissionsAsync();
+      if (!status.granted) {
+        Alert.alert("Permission Required", "Microphone access is needed.");
+      }
+      setAudioModeAsync({
+        playsInSilentMode: true,
+        allowsRecording: true,
+      });
+    })();
+  }, []);
 
-    if (isCounting) {
+  // Timer logic tied to recorderState
+  useEffect(() => {
+    let interval: NodeJS.Timeout | number;
+    if (recorderState.isRecording) {
       interval = setInterval(() => {
         setSeconds((prev) => prev + 1);
       }, 1000);
+    } else {
+      setSeconds(0);
     }
-
-    // Cleanup: This stops the timer when isCounting becomes false
-    // or when the component unmounts.
     return () => clearInterval(interval);
-  }, [isCounting]); // Only re-run if isCounting changes
-
-  function resetState() {
-    setRecording(null);
-    setIsRecording(false);
-    setSeconds(0);
-  }
+  }, [recorderState.isRecording]);
 
   const startRecording = async () => {
-    setIsCounting(true);
     try {
-      if (permissionResponse?.status !== "granted") {
-        console.log("Requesting permission..");
-        await requestPermission();
+      // Only prepare if it hasn't been prepared yet
+      if (!recorderState.isRecording) {
+        await audioRecorder.prepareToRecordAsync();
       }
-      if (permissionResponse?.status !== "granted") {
-        Alert.alert(
-          "Permission Required",
-          "Microphone access is needed to record audio.",
-        );
-        return;
-      }
-
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: true,
-        playsInSilentModeIOS: true,
-        android: {
-          outputFormat: Audio.RECORDING_OPTIONS_ANDROID_OUTPUT_FORMAT_MPEG_4,
-          audioEncoder: Audio.RECORDING_OPTIONS_ANDROID_AUDIO_ENCODER_AAC,
-          sampleRate: 44100,
-          numberOfChannels: 2,
-          bitRate: 128000,
-        }
-      });
-
-      const { recording } = await Audio.Recording.createAsync(
-        Audio.RecordingOptionsPresets.HIGH_QUALITY,
-      );
-      setRecording(recording);
-      setIsRecording(true);
-      console.log("Recording started");
+      audioRecorder.record();
     } catch (err) {
-      console.error("Failed to start recording", err);
+      console.error("Failed to start", err);
     }
   };
 
   const stopRecording = async () => {
-    setIsCounting(false);
-    if (!recording) return;
-
-    setIsRecording(false);
-    await recording.stopAndUnloadAsync();
-
-    await Audio.setAudioModeAsync({ allowsRecordingIOS: false });
-
-    const temporaryUri = recording.getURI();
-    setRecording(null);
-
-    if (!temporaryUri) {
-      console.error("Recording URI is null");
-      return;
-    }
-
     try {
-      // 💥 FIXED: Using imported legacy functions directly
+      await audioRecorder.stop();
+      const temporaryUri = audioRecorder.uri;
+
+      if (!temporaryUri) return;
+
+      // Ensure directory exists
       const dirInfo = await getInfoAsync(RECORDINGS_DIR);
       if (!dirInfo.exists) {
         await makeDirectoryAsync(RECORDINGS_DIR, { intermediates: true });
       }
 
-      // Create a unique file name
       const timestamp = Date.now();
       const fileName = `voice_note_${timestamp}.m4a`;
       const permanentUri = RECORDINGS_DIR + fileName;
 
-      // 💥 FIXED: Using imported legacy functions directly
-      await moveAsync({
-        from: temporaryUri,
-        to: permanentUri,
-      });
-
-      // Get duration
-      const status = await recording.getStatusAsync();
-      const durationMillis = status.durationMillis ?? 0;
+      await moveAsync({ from: temporaryUri, to: permanentUri });
 
       const newNote: VoiceNote = {
         id: timestamp.toString(),
@@ -124,18 +89,12 @@ export const Controls: FC<RecordingControlsProps> = ({ onRecordingSaved }) => {
         uri: permanentUri,
         date: new Date().toLocaleDateString(),
         time: new Date().toLocaleTimeString(),
-        duration: durationMillis,
+        duration: recorderState.durationMillis, // recorderState provides this!
       };
 
       onRecordingSaved(newNote);
-      resetState();
     } catch (err) {
-      console.error("Failed to stop and save recording", err);
-      // This alert will now catch file system errors properly
-      Alert.alert(
-        "Save Error",
-        "Failed to save the recording. Check logs for details.",
-      );
+      Alert.alert("Save Error", "Failed to save recording.");
     }
   };
 
@@ -144,15 +103,18 @@ export const Controls: FC<RecordingControlsProps> = ({ onRecordingSaved }) => {
       <TouchableOpacity
         style={[
           controlsStyles.button,
-          isRecording ? controlsStyles.buttonStop : controlsStyles.buttonStart,
+          recorderState.isRecording
+            ? controlsStyles.buttonStop
+            : controlsStyles.buttonStart,
         ]}
-        onPress={isRecording ? stopRecording : startRecording}
+        onPress={recorderState.isRecording ? stopRecording : startRecording}
       >
         <Text style={controlsStyles.buttonText}>
-          {isRecording ? "Stop Recording" : "Start Recording"}
+          {recorderState.isRecording ? "Stop Recording" : "Start Recording"}
         </Text>
       </TouchableOpacity>
-      {isRecording && (
+
+      {recorderState.isRecording && (
         <>
           <Text style={controlsStyles.timer}>{formatTime(seconds)}</Text>
           <Text style={controlsStyles.recordingIndicator}>Recording...</Text>
@@ -161,6 +123,8 @@ export const Controls: FC<RecordingControlsProps> = ({ onRecordingSaved }) => {
     </View>
   );
 };
+
+// ... keep your controlsStyles the same ...
 
 const commonShadow = {
   shadowColor: "#000",
