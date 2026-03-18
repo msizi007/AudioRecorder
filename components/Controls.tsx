@@ -65,7 +65,7 @@ export const Controls: FC<RecordingControlsProps> = ({ onRecordingSaved }) => {
           sampleRate: 44100,
           numberOfChannels: 2,
           bitRate: 128000,
-        },
+        }
       });
 
       const { recording } = await Audio.Recording.createAsync(

@@ -14,6 +14,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { AudioWave } from "./AudioWave";
 
 // --- CONSTANTS ---
 const RECORDINGS_KEY: string = "voice_notes_list";
@@ -121,6 +122,9 @@ export const ListItem: FC<RecordingListItemProps> = ({
               {note.date} at {note.time} | Duration:{" "}
               {getDurationFormatted(note.duration)}
             </Text>
+            <View style={{ marginTop: 5 }}>
+              <AudioWave isPlaying={isPlaying} />
+            </View>
           </View>
         </TouchableOpacity>
       )}

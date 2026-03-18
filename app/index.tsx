@@ -79,6 +79,7 @@ const styles = StyleSheet.create({
     paddingTop: Platform.OS === "android" ? 25 : 0,
   },
   header: {
+    marginTop: 80,
     fontSize: 30,
     fontWeight: "bold",
     color: "#333",
